@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from .forms import ChangePasswordForm, LoginForm, ProfileEditForm, RegisterForm
 from .models import User
 
+
 # регистрация
 def register(request):
     if request.method == "POST":
@@ -17,6 +18,7 @@ def register(request):
     else:
         form = RegisterForm()
     return render(request, "users/register.html", {"form": form})
+
 
 # проверка логина и пароля
 def login_view(request):
@@ -34,6 +36,7 @@ def login_view(request):
 def logout_view(request):
     logout(request)
     return redirect("/projects/list/")
+
 
 # профиль
 def user_detail(request, user_id):
@@ -53,6 +56,7 @@ def edit_profile(request):
         form = ProfileEditForm(instance=request.user)
     return render(request, "users/edit_profile.html", {"form": form, "from": form})
 
+
 # смена пароля
 @login_required
 def change_password(request):
@@ -65,6 +69,7 @@ def change_password(request):
     else:
         form = ChangePasswordForm(request.user)
     return render(request, "users/change_password.html", {"form": form, "from": form})
+
 
 # список участников
 def user_list(request):

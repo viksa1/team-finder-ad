@@ -67,7 +67,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     def __str__(self):
         return f"{self.name} {self.surname} <{self.email}>"
 
-    # функция генерации аватарки, если пользователь не загрузил её при регистрации
     def save(self, *args, **kwargs):
         if not self.avatar:
             self.avatar.save(
