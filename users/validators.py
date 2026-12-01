@@ -6,7 +6,6 @@ from django.core.exceptions import ValidationError
 PHONE_RE = re.compile(r"^(?:8|\+7)\d{10}$")
 
 
-# проверка ссылки на github
 def validate_github_url(value):
     if not value:
         return
@@ -18,7 +17,6 @@ def validate_github_url(value):
         raise ValidationError("Ссылка должна вести на GitHub (github.com).")
 
 
-# проверка формата телефона
 def normalize_phone(value):
     value = (value or "").strip()
     if not PHONE_RE.match(value):
