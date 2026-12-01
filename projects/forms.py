@@ -6,6 +6,12 @@ from .models import Project
 
 
 class ProjectForm(forms.ModelForm):
+    """Форма создания и редактирования проекта.
+
+    Позволяет указать название, описание, ссылку на GitHub и статус.
+    Ссылка на GitHub проверяется валидатором ``validate_github_url``.
+    """
+
     status = forms.ChoiceField(
         label="Статус",
         choices=[(Project.Status.OPEN, "Открыт"), (Project.Status.CLOSED, "Закрыт")],

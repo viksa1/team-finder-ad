@@ -7,8 +7,10 @@ from .models import User
 
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
+    """Настройки отображения пользователей в админ-панели."""
+
     change_password_form = AdminPasswordChangeForm
-    ordering = ("id",)
+    ordering = None
     list_display = ("id", "email", "name", "surname", "is_active", "is_staff")
     search_fields = ("email", "name", "surname")
     fieldsets = (

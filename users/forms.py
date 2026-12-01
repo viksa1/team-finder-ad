@@ -10,8 +10,8 @@ class RegisterForm(forms.ModelForm):
     """
     Форма регистрации нового пользователя.
     Позволяет указать имя, фамилию, email и пароль.
-    Проверяет уникальность email и соответствие пароля
-    требованиям валидаторов Django.
+    Проверяет соответствие пароля требованиям валидаторов Django.
+    Уникальность email обеспечивают ограничения модели User в базе данных.
     При сохранении хеширует пароль с помощью set_password().
     """
 
@@ -20,12 +20,6 @@ class RegisterForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ["name", "surname", "email", "password"]
-
-    def clean_email(self):
-        email = self.cleaned_data["email"].strip()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("Пользователь с таким email уже существует.")
-        return email
 
     def clean_password(self):
         password = self.cleaned_data["password"]
@@ -78,9 +72,9 @@ class ProfileEditForm(forms.ModelForm):
     Позволяет изменить имя, фамилию, аватар, информацию
     о себе, номер телефона и ссылку на GitHub.
 
-    Выполняет проверку и нормализацию номера телефона,
-    проверку уникальности телефона, валидацию ссылки
-    на GitHub и ограничение длины описания до 256 символов.
+    Выполняет проверку и нормализацию номера телефона и валидацию
+    ссылки на GitHub. Уникальность телефона и ограничение длины описания
+    (256 символов) обеспечивает модель User.
     """
 
     avatar = forms.ImageField(label="Аватар", required=False)
@@ -88,26 +82,13 @@ class ProfileEditForm(forms.ModelForm):
     class Meta:
         model = User
         fields = ["name", "surname", "avatar", "about", "phone", "github_url"]
-        widgets = {"about": forms.Textarea(attrs={"rows": 4, "maxlength": 256})}
+        widgets = {"about": forms.Textarea(attrs={"rows": 4})}
 
     def clean_phone(self):
         phone = (self.cleaned_data.get("phone") or "").strip()
-        if not phone:
-            return None
-        phone = normalize_phone(phone)
-        if User.objects.filter(phone=phone).exclude(pk=self.instance.pk).exists():
-            raise forms.ValidationError(
-                "Пользователь с таким номером телефона уже существует."
-            )
-        return phone
+        return normalize_phone(phone) if phone else None
 
     def clean_github_url(self):
         url = (self.cleaned_data.get("github_url") or "").strip()
         validate_github_url(url)
         return url
-
-    def clean_about(self):
-        about = self.cleaned_data.get("about", "")
-        if len(about) > 256:
-            raise forms.ValidationError("Не более 256 символов.")
-        return about

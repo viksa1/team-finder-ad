@@ -1,21 +1,65 @@
 from django.conf import settings
-from django.db import models
+from django.db import IntegrityError, models, transaction
+from django.db.models.functions import Lower
+
+
+class SkillManager(models.Manager):
+    """Менеджер навыков.
+
+    Отвечает за получение и создание навыков без дубликатов:
+    названия сравниваются без учёта регистра. Окончательную гарантию
+    уникальности даёт ограничение ``unique_skill_name_ci`` в базе данных.
+    """
+
+    def get_or_create_by_name(self, name):
+        """Возвращает пару ``(навык, создан_ли)`` для переданного названия.
+
+        Поиск ведётся без учёта регистра. Если параллельный запрос успел
+        создать такой же навык, база данных отклонит дубликат, и мы
+        вернём уже существующую запись.
+        """
+        skill = self.filter(name__iexact=name).first()
+        if skill is not None:
+            return skill, False
+        try:
+            with transaction.atomic():
+                return self.create(name=name), True
+        except IntegrityError:
+            return self.get(name__iexact=name), False
 
 
 class Skill(models.Model):
+    """Навык, который может требоваться для участия в проекте.
+
+    Название навыка уникально без учёта регистра (ограничение в БД).
+    """
+
     name = models.CharField("Название", max_length=124)
+
+    objects = SkillManager()
 
     class Meta:
         verbose_name = "Навык"
         verbose_name_plural = "Навыки"
         ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(Lower("name"), name="unique_skill_name_ci"),
+        ]
 
     def __str__(self):
         return self.name
 
 
 class Project(models.Model):
+    """Проект, в который автор ищет участников.
+
+    Хранит описание, ссылку на GitHub, статус (открыт/закрыт), автора,
+    список участников и набор необходимых навыков.
+    """
+
     class Status(models.TextChoices):
+        """Статус проекта: открыт для вступления или закрыт."""
+
         OPEN = "open", "Open"
         CLOSED = "closed", "Closed"
 
@@ -45,7 +89,7 @@ class Project(models.Model):
     class Meta:
         verbose_name = "Проект"
         verbose_name_plural = "Проекты"
-        ordering = ["-created_at"]
+        ordering = ["-created_at", "-id"]
 
     def __str__(self):
         return self.name

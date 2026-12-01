@@ -3,27 +3,28 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.http import HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_POST
+
+from team_finder.pagination import DEFAULT_PAGE_NUMBER, get_page
 
 from .forms import ProjectForm
 from .models import Project, Skill
 
 
 def project_list(request):
-    projects = (
-        Project.objects.select_related("owner")
-        .prefetch_related("participants", "skills")
-        .order_by("-created_at", "-id")
+    projects = Project.objects.select_related("owner").prefetch_related(
+        "participants", "skills"
     )
     active_skill = request.GET.get("skill") or None
     if active_skill:
         projects = projects.filter(skills__name=active_skill).distinct()
 
-    page_obj = Paginator(projects, settings.PROJECTS_PER_PAGE).get_page(
-        request.GET.get("page")
+    page_obj = get_page(
+        projects,
+        request.GET.get("page", DEFAULT_PAGE_NUMBER),
+        settings.PROJECTS_PER_PAGE,
     )
     query_prefix = f"skill={quote(active_skill)}&" if active_skill else ""
 
@@ -33,9 +34,7 @@ def project_list(request):
         {
             "projects": projects,
             "page_obj": page_obj,
-            "all_skills": Skill.objects.order_by("name")
-            .values_list("name", flat=True)
-            .distinct(),
+            "all_skills": Skill.objects.values_list("name", flat=True),
             "active_skill": active_skill,
             "query_prefix": query_prefix,
         },
@@ -58,19 +57,16 @@ def _can_edit(user, project):
 
 @login_required
 def create_project(request):
-    if request.method == "POST":
-        form = ProjectForm(request.POST)
-        if form.is_valid():
-            project = form.save(commit=False)
-            project.owner = request.user
-            project.save()
-            project.participants.add(request.user)
-            return redirect("projects:detail", project_id=project.pk)
-    else:
-        form = ProjectForm()
-    return render(
-        request, "projects/create-project.html", {"form": form, "is_edit": False}
-    )
+    form = ProjectForm(request.POST or None)
+    if request.method != "POST" or not form.is_valid():
+        return render(
+            request, "projects/create-project.html", {"form": form, "is_edit": False}
+        )
+    project = form.save(commit=False)
+    project.owner = request.user
+    project.save()
+    project.participants.add(request.user)
+    return redirect("projects:detail", project_id=project.pk)
 
 
 @login_required
@@ -78,16 +74,13 @@ def edit_project(request, project_id):
     project = get_object_or_404(Project, pk=project_id)
     if not _can_edit(request.user, project):
         return HttpResponseForbidden("Редактировать проект может только его автор.")
-    if request.method == "POST":
-        form = ProjectForm(request.POST, instance=project)
-        if form.is_valid():
-            form.save()
-            return redirect("projects:detail", project_id=project.pk)
-    else:
-        form = ProjectForm(instance=project)
-    return render(
-        request, "projects/create-project.html", {"form": form, "is_edit": True}
-    )
+    form = ProjectForm(request.POST or None, instance=project)
+    if request.method != "POST" or not form.is_valid():
+        return render(
+            request, "projects/create-project.html", {"form": form, "is_edit": True}
+        )
+    form.save()
+    return redirect("projects:detail", project_id=project.pk)
 
 
 def _json_error(message, status):
@@ -141,11 +134,7 @@ def toggle_participate(request, project_id):
 @require_GET
 def skill_autocomplete(request):
     q = request.GET.get("q", "").strip()
-    skills = (
-        Skill.objects.filter(name__istartswith=q)
-        .order_by("name")
-        .values("id", "name")[:10]
-    )
+    skills = Skill.objects.filter(name__istartswith=q).values("id", "name")[:10]
     return JsonResponse(list(skills), safe=False)
 
 
@@ -174,10 +163,7 @@ def add_skill(request, project_id):
     elif name:
         if len(name) > 124:
             return _json_error("Название навыка слишком длинное", 400)
-        skill = Skill.objects.filter(name__iexact=name).first()
-        if skill is None:
-            skill = Skill.objects.create(name=name)
-            created = True
+        skill, created = Skill.objects.get_or_create_by_name(name)
     else:
         return _json_error("Нужен skill_id или name", 400)
 

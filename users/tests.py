@@ -11,6 +11,8 @@ def make_user(email="a@example.com", password="pass12345!", **kw):
 
 
 class AvatarTests(TestCase):
+    """Тесты генерации аватара."""
+
     def test_avatar_generated_on_create(self):
         user = make_user()
         self.assertTrue(user.avatar)
@@ -18,7 +20,9 @@ class AvatarTests(TestCase):
 
 
 class AuthTests(TestCase):
-    def test_register_logs_in_and_redirects(self):
+    """Тесты регистрации, входа и выхода."""
+
+    def test_register_redirects_to_login(self):
         resp = self.client.post(
             reverse("users:register"),
             {
@@ -28,8 +32,9 @@ class AuthTests(TestCase):
                 "password": "Str0ng-pass!",
             },
         )
-        self.assertRedirects(resp, "/projects/list/", fetch_redirect_response=False)
-        self.assertIn("_auth_user_id", self.client.session)
+        self.assertRedirects(resp, "/users/login/", fetch_redirect_response=False)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertTrue(User.objects.filter(email="b@example.com").exists())
 
     def test_register_duplicate_email(self):
         make_user("dup@example.com")
@@ -44,6 +49,26 @@ class AuthTests(TestCase):
         )
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.context["form"].errors)
+
+    def test_register_duplicate_email_case_insensitive(self):
+        make_user("dup@example.com")
+        resp = self.client.post(
+            reverse("users:register"),
+            {
+                "name": "Боб",
+                "surname": "П",
+                "email": "DUP@example.com",
+                "password": "Str0ng-pass!",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(
+            "Пользователь с таким email уже существует.",
+            resp.context["form"].non_field_errors(),
+        )
+        self.assertEqual(
+            User.objects.filter(email__iexact="dup@example.com").count(), 1
+        )
 
     def test_login_wrong_password(self):
         make_user()
@@ -67,6 +92,8 @@ class AuthTests(TestCase):
 
 
 class ProfileTests(TestCase):
+    """Тесты редактирования профиля."""
+
     def setUp(self):
         self.user = make_user()
         self.client.force_login(self.user)
@@ -115,6 +142,8 @@ class ProfileTests(TestCase):
 
 
 class UserListTests(TestCase):
+    """Тесты списка пользователей, страницы профиля и смены пароля."""
+
     def test_pagination_12(self):
         for i in range(15):
             make_user(f"u{i}@example.com")

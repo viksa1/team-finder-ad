@@ -1,5 +1,6 @@
 import json
 
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
@@ -15,6 +16,8 @@ def make_user(email):
 
 
 class ProjectViewsTests(TestCase):
+    """Тесты представлений проектов: список, создание, правка, участие."""
+
     def setUp(self):
         self.owner = make_user("owner@example.com")
         self.other = make_user("other@example.com")
@@ -93,6 +96,8 @@ class ProjectViewsTests(TestCase):
 
 
 class SkillsApiTests(TestCase):
+    """Тесты API навыков: автодополнение, добавление и удаление."""
+
     def setUp(self):
         self.owner = make_user("owner@example.com")
         self.project = Project.objects.create(name="X", owner=self.owner)
@@ -137,3 +142,17 @@ class SkillsApiTests(TestCase):
             ).status_code,
             404,
         )
+
+    def test_add_skill_is_case_insensitive(self):
+        existing = Skill.objects.create(name="Python")
+        self.client.force_login(self.owner)
+        url = f"/projects/{self.project.pk}/skills/add/"
+        r = self.client.post(url, {"name": "pYtHoN"}).json()
+        self.assertEqual(r["skill_id"], existing.pk)
+        self.assertFalse(r["created"])
+        self.assertEqual(Skill.objects.count(), 1)
+
+    def test_db_rejects_duplicate_skill_name(self):
+        Skill.objects.create(name="Go")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Skill.objects.create(name="GO")
