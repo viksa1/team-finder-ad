@@ -8,8 +8,10 @@ from .models import Project
 class ProjectForm(forms.ModelForm):
     """Форма создания и редактирования проекта.
 
-    Позволяет указать название, описание, ссылку на GitHub и статус.
     Ссылка на GitHub проверяется валидатором ``validate_github_url``.
+
+    Attributes:
+        status (ChoiceField): Статус проекта: открыт или закрыт.
     """
 
     status = forms.ChoiceField(
@@ -24,6 +26,14 @@ class ProjectForm(forms.ModelForm):
         widgets = {"description": forms.Textarea(attrs={"rows": 6})}
 
     def clean_github_url(self):
+        """Проверяет, что ссылка ведёт на GitHub.
+
+        Returns:
+            str: Проверенная ссылка на github без пробелов по краям.
+
+        Raises:
+            ValidationError: Если ссылка некорректна или ведёт не на GitHub.
+        """
         url = (self.cleaned_data.get("github_url") or "").strip()
         validate_github_url(url)
         return url

@@ -1,15 +1,25 @@
 import json
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
 
 from users.models import User
 
+from .constants import SKILL_AUTOCOMPLETE_LIMIT
 from .models import Project, Skill
 
 
 def make_user(email):
+    """Создаёт пользователя с заданным email.
+
+    Args:
+        email (str): Email пользователя.
+
+    Returns:
+        User: Созданный пользователь.
+    """
     return User.objects.create_user(
         email=email, password="pass12345!", name="Имя", surname="Фам"
     )
@@ -29,13 +39,15 @@ class ProjectViewsTests(TestCase):
 
     def test_list_order_pagination_and_filter(self):
         py = Skill.objects.create(name="Python")
-        for i in range(13):
+        for i in range(settings.PROJECTS_PER_PAGE + 1):
             p = Project.objects.create(name=f"P{i}", owner=self.owner)
             if i == 0:
                 p.skills.add(py)
         resp = self.client.get(reverse("projects:list"))
-        self.assertEqual(len(resp.context["page_obj"]), 12)
-        self.assertEqual(resp.context["page_obj"][0].name, "P12")
+        self.assertEqual(len(resp.context["page_obj"]), settings.PROJECTS_PER_PAGE)
+        self.assertEqual(
+            resp.context["page_obj"][0].name, f"P{settings.PROJECTS_PER_PAGE}"
+        )
         resp = self.client.get(reverse("projects:list"), {"skill": "Python"})
         self.assertEqual([p.name for p in resp.context["projects"]], ["P0"])
         self.assertEqual(resp.context["active_skill"], "Python")
@@ -103,10 +115,10 @@ class SkillsApiTests(TestCase):
         self.project = Project.objects.create(name="X", owner=self.owner)
 
     def test_autocomplete_limit_order_prefix(self):
-        for n in ["Zeta"] + [f"Py{i:02d}" for i in range(12)]:
+        for n in ["Zeta"] + [f"Py{i:02d}" for i in range(SKILL_AUTOCOMPLETE_LIMIT + 2)]:
             Skill.objects.create(name=n)
         data = self.client.get("/projects/skills/", {"q": "py"}).json()
-        self.assertEqual(len(data), 10)
+        self.assertEqual(len(data), SKILL_AUTOCOMPLETE_LIMIT)
         self.assertEqual(data[0]["name"], "Py00")
         self.assertEqual(set(data[0]), {"id", "name"})
 

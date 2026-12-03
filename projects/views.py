@@ -9,11 +9,21 @@ from django.views.decorators.http import require_GET, require_POST
 
 from team_finder.pagination import DEFAULT_PAGE_NUMBER, get_page
 
+from .constants import SKILL_AUTOCOMPLETE_LIMIT
 from .forms import ProjectForm
 from .models import Project, Skill
 
 
 def project_list(request):
+    """Показывает список проектов с пагинацией и фильтром по навыку.
+
+    Args:
+        request (HttpRequest): Запрос; необязательные GET-параметры
+            ``skill`` (название навыка) и ``page`` (номер страницы).
+
+    Returns:
+        HttpResponse: Страница со списком проектов.
+    """
     projects = Project.objects.select_related("owner").prefetch_related(
         "participants", "skills"
     )
@@ -42,6 +52,18 @@ def project_list(request):
 
 
 def project_detail(request, project_id):
+    """Показывает страницу проекта.
+
+    Args:
+        request (HttpRequest): Запрос.
+        project_id (int): Идентификатор проекта.
+
+    Returns:
+        HttpResponse: Страница с описанием проекта.
+
+    Raises:
+        Http404: Если проект не найден.
+    """
     project = get_object_or_404(
         Project.objects.select_related("owner").prefetch_related(
             "participants", "skills"
@@ -52,11 +74,28 @@ def project_detail(request, project_id):
 
 
 def _can_edit(user, project):
+    """Проверяет, может ли пользователь редактировать проект.
+
+    Args:
+        user (User): Пользователь, выполняющий запрос.
+        project (Project): Проект.
+
+    Returns:
+        bool: True для автора проекта и сотрудников, иначе False.
+    """
     return user.is_authenticated and (user.is_staff or project.owner_id == user.pk)
 
 
 @login_required
 def create_project(request):
+    """Создаёт проект; автор автоматически становится участником.
+
+    Args:
+        request (HttpRequest): Запрос, POST с данными формы проекта.
+
+    Returns:
+        HttpResponse: Форма создания или редирект на страницу проекта.
+    """
     form = ProjectForm(request.POST or None)
     if request.method != "POST" or not form.is_valid():
         return render(
@@ -71,6 +110,19 @@ def create_project(request):
 
 @login_required
 def edit_project(request, project_id):
+    """Редактирует проект; доступно автору и сотрудникам.
+
+    Args:
+        request (HttpRequest): Запрос, POST с данными формы проекта.
+        project_id (int): Идентификатор проекта.
+
+    Returns:
+        HttpResponse: Форма редактирования, редирект на страницу проекта
+        или ответ 403, если прав недостаточно.
+
+    Raises:
+        Http404: Если проект не найден.
+    """
     project = get_object_or_404(Project, pk=project_id)
     if not _can_edit(request.user, project):
         return HttpResponseForbidden("Редактировать проект может только его автор.")
@@ -84,16 +136,44 @@ def edit_project(request, project_id):
 
 
 def _json_error(message, status):
+    """Формирует JSON-ответ с описанием ошибки.
+
+    Args:
+        message (str): Текст ошибки.
+        status (int): HTTP-статус ответа.
+
+    Returns:
+        JsonResponse: Ответ вида ``{"status": "error", "error": message}``.
+    """
     return JsonResponse({"status": "error", "error": message}, status=status)
 
 
 def _auth_required(request):
+    """Проверяет, что пользователь авторизован.
+
+    Args:
+        request (HttpRequest): Запрос.
+
+    Returns:
+        JsonResponse или None:
+        401 для анонимного пользователя,
+        иначе None.
+    """
     if not request.user.is_authenticated:
         return _json_error("Требуется авторизация", 401)
     return None
 
 
 def _body_params(request):
+    """Возвращает параметры тела запроса.
+
+    Args:
+        request (HttpRequest): Запрос.
+
+    Returns:
+        dict или QueryDict: Параметры запроса; пустой словарь, если JSON
+        некорректен или не является объектом.
+    """
     if request.content_type == "application/json":
         try:
             data = json.loads(request.body or b"{}")
@@ -105,6 +185,19 @@ def _body_params(request):
 
 @require_POST
 def complete_project(request, project_id):
+    """Закрывает проект; доступно только автору.
+
+    Args:
+        request (HttpRequest): POST-запрос.
+        project_id (int): Идентификатор проекта.
+
+    Returns:
+        JsonResponse: ``{"status": "ok", "project_status": "closed"}``
+        или описание ошибки (401, 403, 400).
+
+    Raises:
+        Http404: Если проект не найден.
+    """
     if resp := _auth_required(request):
         return resp
     project = get_object_or_404(Project, pk=project_id)
@@ -119,6 +212,19 @@ def complete_project(request, project_id):
 
 @require_POST
 def toggle_participate(request, project_id):
+    """Добавляет пользователя в участники проекта или убирает из них.
+
+    Args:
+        request (HttpRequest): POST-запрос.
+        project_id (int): Идентификатор проекта.
+
+    Returns:
+        JsonResponse: ``{"status": "ok", "participant": bool}`` с новым
+        состоянием участия или ошибка 401.
+
+    Raises:
+        Http404: Если проект не найден.
+    """
     if resp := _auth_required(request):
         return resp
     project = get_object_or_404(Project, pk=project_id)
@@ -133,13 +239,41 @@ def toggle_participate(request, project_id):
 
 @require_GET
 def skill_autocomplete(request):
+    """Подсказывает навыки, названия которых начинаются с введённого текста.
+
+    Args:
+        request (HttpRequest): GET-запрос с параметром ``q``.
+
+    Returns:
+        JsonResponse: Список объектов ``{"id", "name"}``, не длиннее
+        ``SKILL_AUTOCOMPLETE_LIMIT``.
+    """
     q = request.GET.get("q", "").strip()
-    skills = Skill.objects.filter(name__istartswith=q).values("id", "name")[:10]
+    skills = Skill.objects.filter(name__istartswith=q).values("id", "name")[
+        :SKILL_AUTOCOMPLETE_LIMIT
+    ]
     return JsonResponse(list(skills), safe=False)
 
 
 @require_POST
 def add_skill(request, project_id):
+    """Добавляет навык в проект по идентификатору или названию.
+
+    Если передано название, а такого навыка ещё нет, он создаётся.
+    Доступно только автору проекта.
+
+    Args:
+        request (HttpRequest): POST-запрос с ``skill_id`` или ``name``
+            (форма или JSON).
+        project_id (int): Идентификатор проекта.
+
+    Returns:
+        JsonResponse: ``{"skill_id", "created", "added"}`` или описание
+        ошибки (400, 401, 403, 404).
+
+    Raises:
+        Http404: Если проект не найден.
+    """
     if resp := _auth_required(request):
         return resp
     project = get_object_or_404(Project, pk=project_id)
@@ -161,8 +295,6 @@ def add_skill(request, project_id):
         except (Skill.DoesNotExist, ValueError, TypeError):
             return _json_error("Навык не найден", 404)
     elif name:
-        if len(name) > 124:
-            return _json_error("Название навыка слишком длинное", 400)
         skill, created = Skill.objects.get_or_create_by_name(name)
     else:
         return _json_error("Нужен skill_id или name", 400)
@@ -175,6 +307,20 @@ def add_skill(request, project_id):
 
 @require_POST
 def remove_skill(request, project_id, skill_id):
+    """Убирает навык из проекта; доступно только автору.
+
+    Args:
+        request (HttpRequest): POST-запрос.
+        project_id (int): Идентификатор проекта.
+        skill_id (int): Идентификатор навыка.
+
+    Returns:
+        JsonResponse: ``{"status": "ok"}`` или описание ошибки
+        (400, 401, 403).
+
+    Raises:
+        Http404: Если проект или навык не найден.
+    """
     if resp := _auth_required(request):
         return resp
     project = get_object_or_404(Project, pk=project_id)

@@ -2,21 +2,31 @@ from django.conf import settings
 from django.db import IntegrityError, models, transaction
 from django.db.models.functions import Lower
 
+from .constants import (
+    PROJECT_NAME_MAX_LENGTH,
+    PROJECT_STATUS_MAX_LENGTH,
+    SKILL_NAME_MAX_LENGTH,
+)
+
 
 class SkillManager(models.Manager):
-    """Менеджер навыков.
+    """Менеджер навыков, не допускающий дубликатов.
 
-    Отвечает за получение и создание навыков без дубликатов:
-    названия сравниваются без учёта регистра. Окончательную гарантию
-    уникальности даёт ограничение ``unique_skill_name_ci`` в базе данных.
+    Названия навыков сравниваются без учёта регистра. Уникальность гарантирует
+    ограничение ``unique_skill_name_ci`` в БД.
     """
 
     def get_or_create_by_name(self, name):
-        """Возвращает пару ``(навык, создан_ли)`` для переданного названия.
+        """Возвращает навык по названию, создавая его при необходимости.
 
-        Поиск ведётся без учёта регистра. Если параллельный запрос успел
-        создать такой же навык, база данных отклонит дубликат, и мы
-        вернём уже существующую запись.
+        Если параллельный запрос успел создать такой же навык, БД отклонит дубликат,
+        и будет возвращена уже существующая запись.
+
+        Args:
+            name (str): Название навыка.
+
+        Returns:
+            tuple[Skill, bool]: Навык и признак того, что он был создан.
         """
         skill = self.filter(name__iexact=name).first()
         if skill is not None:
@@ -29,12 +39,13 @@ class SkillManager(models.Manager):
 
 
 class Skill(models.Model):
-    """Навык, который может требоваться для участия в проекте.
+    """Навык, который требуется для участия в проекте.
 
-    Название навыка уникально без учёта регистра (ограничение в БД).
+    Attributes:
+        name (str): Название навыка.
     """
 
-    name = models.CharField("Название", max_length=124)
+    name = models.CharField("Название", max_length=SKILL_NAME_MAX_LENGTH)
 
     objects = SkillManager()
 
@@ -53,17 +64,29 @@ class Skill(models.Model):
 class Project(models.Model):
     """Проект, в который автор ищет участников.
 
-    Хранит описание, ссылку на GitHub, статус (открыт/закрыт), автора,
-    список участников и набор необходимых навыков.
+    Attributes:
+        name (str): Название проекта.
+        description (str): Описание проекта.
+        owner (User): Автор проекта.
+        created_at (datetime): Дата и время создания.
+        github_url (str): Ссылка на репозиторий GitHub.
+        status (str): Статус проекта, значение из ``Project.Status``.
+        participants (QuerySet): Участники проекта.
+        skills (QuerySet): Навыки, необходимые для участия.
     """
 
     class Status(models.TextChoices):
-        """Статус проекта: открыт для вступления или закрыт."""
+        """Статус проекта.
+
+        Attributes:
+            OPEN: Проект открыт для вступления.
+            CLOSED: Проект закрыт.
+        """
 
         OPEN = "open", "Open"
         CLOSED = "closed", "Closed"
 
-    name = models.CharField("Название", max_length=200)
+    name = models.CharField("Название", max_length=PROJECT_NAME_MAX_LENGTH)
     description = models.TextField("Описание", blank=True)
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -74,7 +97,10 @@ class Project(models.Model):
     created_at = models.DateTimeField("Дата создания", auto_now_add=True)
     github_url = models.URLField("Ссылка на GitHub", blank=True)
     status = models.CharField(
-        "Статус", max_length=6, choices=Status.choices, default=Status.OPEN
+        "Статус",
+        max_length=PROJECT_STATUS_MAX_LENGTH,
+        choices=Status.choices,
+        default=Status.OPEN,
     )
     participants = models.ManyToManyField(
         settings.AUTH_USER_MODEL,
